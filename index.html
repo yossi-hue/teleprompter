@@ -33,6 +33,8 @@ button{cursor:pointer}
 .card .pre{color:var(--muted);font-size:14px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .card .meta{display:flex;gap:14px;color:var(--muted);font-size:13px;margin-top:4px}
 .card .go{margin-top:8px;align-self:flex-start;background:var(--gold);color:#111;border-radius:999px;padding:8px 18px;font-weight:800;font-size:15px}
+.sec{color:var(--gold);font-size:15px;font-weight:800;margin:18px 4px 2px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.sec:first-child{margin-top:4px}
 .empty{color:var(--muted);text-align:center;padding:40px 10px;line-height:1.6}
 .fab{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);height:58px;border-radius:18px;border:1px dashed #3a4357;background:rgba(21,25,36,.96);color:#fff;font-size:17px;font-weight:700}
 
@@ -233,7 +235,18 @@ function estSec(t){const w=t.split(/\s+/).filter(Boolean).length;const l=t.split
 function renderList(){
   const L=$('list'); L.innerHTML='';
   if(!scripts.length){L.innerHTML='<div class="empty">אין עדיין תסריטים.<br>Claude יוסיף כאן את תסריטי השבוע, או שאפשר להדביק תסריט חדש בכפתור למטה.</div>';return;}
-  scripts.forEach((s,i)=>{
+  const groups=[['site','סרטוני האתר'],['social','תוכן לרשתות']];
+  const kindOf=s=>s.kind==='site'?'site':'social';
+  let items=[];
+  groups.forEach(([k,name])=>{
+    const g=scripts.filter(s=>kindOf(s)===k);
+    if(!g.length) return;
+    items.push({head:name+' ('+g.length+')'});
+    g.forEach(s=>items.push({s}));
+  });
+  items.forEach(it=>{
+    if(it.head){const h=document.createElement('div');h.className='sec';h.textContent=it.head;L.appendChild(h);return;}
+    const s=it.s;
     const b=document.createElement('button'); b.className='card';
     const sec=estSec(s.text);
     b.innerHTML=`<span class="lab">${esc(s.label||'')}</span><span class="tit">${esc(s.title||'תסריט')}</span><span class="pre">${esc(s.text.replace(/\n/g,' '))}</span><span class="meta"><span>${s.text.split(/\n+/).filter(x=>x.trim()).length} משפטים</span><span>כ ${sec} שניות</span></span><span class="go">לצילום</span>`;
