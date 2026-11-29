@@ -83,6 +83,22 @@ button{cursor:pointer}
 #count.on{display:flex}
 #camErr{position:absolute;left:22px;right:22px;top:38%;display:none;text-align:center;font-size:17px;line-height:1.6;z-index:4;background:rgba(21,25,36,.95);border-radius:16px;padding:18px}
 
+#rotHint{display:none;position:absolute;left:16px;right:16px;top:50%;transform:translateY(-50%);z-index:20;background:rgba(21,25,36,.97);border:1px solid var(--gold);border-radius:16px;padding:20px;text-align:center;font-size:18px;font-weight:800;line-height:1.6;direction:rtl}
+#studio.site.portrait #rotHint{display:block}
+@media (orientation:landscape) and (max-height:520px){
+ .sTop{top:calc(env(safe-area-inset-top) + 4px)}
+ #progress{top:calc(env(safe-area-inset-top) + 44px)}
+ #prompt{top:calc(env(safe-area-inset-top) + 52px);padding:0 90px}
+ #next{display:none}
+ #breath{margin-top:4px;height:18px;font-size:14px}
+ .sBottom{flex-direction:row;gap:14px;bottom:calc(env(safe-area-inset-bottom) + 8px)}
+ #hint{display:none}
+ #recBtn{width:64px;height:64px}
+ #recBtn.stop{width:56px;height:56px}
+ .side{width:46px;height:46px}
+ #count{font-size:110px}
+}
+
 /* settings sheet */
 #sheet{position:fixed;inset:0;display:none;z-index:10;background:rgba(0,0,0,.5)}
 #sheet.on{display:block}
@@ -161,6 +177,7 @@ button{cursor:pointer}
     </div>
     <div id="hint">לחיצה על הטקסט עוצרת וממשיכה</div>
   </div>
+  <div id="rotHint">סרטון לאתר מצלמים לרוחב.<br>מסובבים את הטלפון לרוחב, והמצלמה מתכווננת לבד ל 16:9.</div>
   <div id="count"></div>
   <div id="camErr"></div>
 </section>
@@ -190,7 +207,7 @@ button{cursor:pointer}
   <button class="big dark" id="againBtn">צילום חוזר</button>
   <button class="big dark" id="homeBtn">חזרה לתסריטים</button>
   <div class="steps">
-    <b>שליחה לדרייב:</b> בתפריט שנפתח בוחרים <b>Drive</b>, ואז את התיקייה <b>"העלאות של יוסי"</b> של השבוע. אחרי ההעלאה כותבים לClaude <b>"העליתי"</b>.<br>
+    <b>שליחה לדרייב:</b> בתפריט שנפתח בוחרים <b>Drive</b>, ואז את התיקייה <b id="folderName">"העלאות של יוסי"</b><span id="folderWeek"> של השבוע</span>. אחרי ההעלאה כותבים לClaude <b>"העליתי"</b>.<br>
     <b>שמירה בטלפון:</b> בתפריט בוחרים <b>"שמירת וידאו"</b>.
   </div>
 </section>
@@ -250,7 +267,7 @@ function renderList(){
     const b=document.createElement('button'); b.className='card';
     const sec=estSec(s.text);
     b.innerHTML=`<span class="lab">${esc(s.label||'')}</span><span class="tit">${esc(s.title||'תסריט')}</span><span class="pre">${esc(s.text.replace(/\n/g,' '))}</span><span class="meta"><span>${s.text.split(/\n+/).filter(x=>x.trim()).length} משפטים</span><span>כ ${sec} שניות</span></span><span class="go">לצילום</span>`;
-    b.onclick=()=>startStudio(s.text);
+    b.onclick=()=>startStudio(s.text,s);
     L.appendChild(b);
   });
 }
@@ -337,8 +354,12 @@ $('nextBtn').onclick=()=>go(1); $('prevBtn').onclick=()=>go(-1);
 /* Wide framing: ask for the sensor's native 4:3 shape (no 16:9 crop), no resizing/cropping by the browser,
    then push the zoom to its minimum. Falls back step by step if the phone refuses. */
 const AUD={echoCancellation:true,noiseSuppression:true,autoGainControl:true};
-async function openCam(){
-  const tries=[
+async function openCam(site){
+  const tries=site?[
+    {facingMode:'user',aspectRatio:{ideal:16/9},width:{ideal:1920},height:{ideal:1080},resizeMode:'none',frameRate:{ideal:30}},
+    {facingMode:'user',aspectRatio:{ideal:16/9},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},
+    {facingMode:'user'}
+  ]:[
     {facingMode:'user',aspectRatio:{ideal:4/3},width:{ideal:1440},height:{ideal:1080},resizeMode:'none',frameRate:{ideal:30}},
     {facingMode:'user',aspectRatio:{ideal:4/3},width:{ideal:1280},height:{ideal:960},frameRate:{ideal:30}},
     {facingMode:'user'}
@@ -366,6 +387,10 @@ $('zoom').oninput=async()=>{
   const v=parseFloat($('zoom').value); $('vZoom').textContent=v.toFixed(1)+'×'; S.set('zoom',v);
   try{await stream.getVideoTracks()[0].applyConstraints({advanced:[{zoom:v}]});showCamInfo();}catch(e){}
 };
+let curMeta={kind:'social'},streamSite=false;
+const mqP=window.matchMedia('(orientation:portrait)');
+function updateOrient(){$('studio').classList.toggle('portrait',mqP.matches);}
+updateOrient();
 let stream=null,rec=null,chunks=[],t0=0,clockT=null,wake=null,blob=null,blobUrl=null,current='';
 /* בדיקת שמע (12.11): בסרטון של 12.11 לא נשמר ערוץ קול. בודקים שהמיקרופון חי לפני ההקלטה ובמהלכה. */
 let actx=null,analyser=null,micPeak=0,micT=null,heardDuringRec=false;
@@ -392,14 +417,18 @@ function startMeter(){
 async function ensureMic(){
   if(micOk())return true;
   stopCam();
-  try{stream=await openCam();$('cam').srcObject=stream;await widestZoom();showCamInfo();startMeter();}catch(e){}
+  try{stream=await openCam(streamSite);$('cam').srcObject=stream;await widestZoom();showCamInfo();startMeter();}catch(e){}
   return micOk();
 }
-async function startStudio(text){
+async function startStudio(text,meta){
+  curMeta=meta||{kind:'social'}; const site=curMeta.kind==='site';
   current=text; setScript(text); paused=true; show('studio'); $('camErr').style.display='none';
+  $('studio').classList.toggle('site',site); updateOrient();
+  if(stream&&streamSite!==site)stopCam();
+  streamSite=site;
   if(!stream){
     try{
-      stream=await openCam();
+      stream=await openCam(site);
       $('cam').srcObject=stream;
       await widestZoom();
       showCamInfo();
@@ -420,12 +449,13 @@ async function countdown(){const c=$('count');c.classList.add('on');for(const n 
 $('recBtn').onclick=async()=>{
   if(rec&&rec.state==='recording'){rec.stop();return;}
   if(!stream){toast('המצלמה לא פתוחה');return;}
+  if(streamSite&&mqP.matches){toast('סרטון לאתר: מסובבים את הטלפון לרוחב');return;}
   if(!(await ensureMic())){micAlert('אין קול מהמיקרופון, ולכן ההקלטה לא מתחילה. בדקו בהגדרות האייפון, Safari, מיקרופון, "אפשר", וסגרו אפליקציות אחרות שמשתמשות במיקרופון.');return;}
   micAlert('');heardDuringRec=false;
   li=0;wi=0;paused=true;inPause=false;render();
   await countdown();
   chunks=[]; const mime=pickMime();
-  try{rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:8000000}:undefined);}catch(e){rec=new MediaRecorder(stream);}
+  try{rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:streamSite?12000000:8000000}:undefined);}catch(e){rec=new MediaRecorder(stream);}
   rec.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
   rec.onstop=finish; rec.start(1000);
   t0=Date.now(); $('recTag').classList.add('on'); $('recBtn').classList.add('stop'); $('hint').textContent='מקליט... לחיצה על הטקסט עוצרת אותו';
@@ -438,16 +468,25 @@ function finish(){
   $('recTag').classList.remove('on'); $('recBtn').classList.remove('stop'); $('hint').textContent='לחיצה על הטקסט עוצרת וממשיכה';
   const type=(rec&&rec.mimeType)||'video/mp4';
   blob=new Blob(chunks,{type}); if(blobUrl)URL.revokeObjectURL(blobUrl); blobUrl=URL.createObjectURL(blob);
-  $('playback').src=blobUrl; show('review');
+  $('playback').src=blobUrl;
+  const siteRec=curMeta.kind==='site'; $('folderName').textContent=siteRec?'"העלאות סרטונים לאתר"':'"העלאות של יוסי"'; $('folderWeek').style.display=siteRec?'none':'inline';
+  show('review');
   if(!heardDuringRec||!micOk())setTimeout(()=>alert('שימו לב: לא נקלט קול בהקלטה הזו. הקשיבו לה לפני השליחה, ואם אין קול, צלמו שוב.'),300);
 }
-function fileName(){const d=new Date();const ext=blob.type.includes('mp4')?'mp4':'webm';return `סרטון ${d.getDate()}-${d.getMonth()+1} ${d.getHours()}${String(d.getMinutes()).padStart(2,'0')}.${ext}`;}
+function fileName(){const d=new Date();const ext=blob.type.includes('mp4')?'mp4':'webm';
+  if(curMeta.kind==='site'&&curMeta.title)return curMeta.title.replace(/[:\/\\]/g,' ').replace(/\s+/g,' ').trim()+'.'+ext;return `סרטון ${d.getDate()}-${d.getMonth()+1} ${d.getHours()}${String(d.getMinutes()).padStart(2,'0')}.${ext}`;}
 $('shareBtn').onclick=async()=>{
   const f=new File([blob],fileName(),{type:blob.type});
   if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});}catch(e){}}
   else{const a=document.createElement('a');a.href=blobUrl;a.download=f.name;document.body.appendChild(a);a.click();a.remove();}
 };
-$('againBtn').onclick=()=>startStudio(current);
+$('againBtn').onclick=()=>startStudio(current,curMeta);
+async function reopenCam(){
+  if(!stream||!streamSite||(rec&&rec.state==='recording'))return;
+  stopCam();
+  try{stream=await openCam(true);$('cam').srcObject=stream;await widestZoom();showCamInfo();startMeter();}catch(e){}
+}
+mqP.addEventListener?mqP.addEventListener('change',()=>{updateOrient();reopenCam();}):mqP.addListener(()=>{updateOrient();reopenCam();});
 $('homeBtn').onclick=()=>{stopCam();show('home');loadScripts();};
 document.addEventListener('visibilitychange',async()=>{if(document.visibilityState==='visible'&&stream){try{wake=await navigator.wakeLock.request('screen');}catch(e){}}});
 </script>
